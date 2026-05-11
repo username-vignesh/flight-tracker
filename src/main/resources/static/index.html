@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Live Flight Tracker</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        #themeToggle {
+            padding: 10px 20px;
+            background-color: #2c3e50;
+            /* Darker blue/gray */
+            color: white;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            /* This creates the smooth 'effect' */
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        /* The hover effect */
+        #themeToggle:hover {
+            transform: scale(1.05);
+            /* Makes it slightly bigger when hovered */
+            background-color: #34495e;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        .plane-icon {
+            background: none !important;
+            border: none !important;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Dark Mode Variables */
+        body.dark-mode {
+            background: #1a1a2e;
+            color: #ffffff;
+        }
+
+        body.dark-mode .stat-card {
+            background: #16213e;
+            color: white;
+            border: 1px solid #0f3460;
+        }
+
+        body.dark-mode h2 {
+            color: #e94560;
+        }
+
+        body.dark-mode input[type="text"] {
+            background: #16213e;
+            color: white;
+            border: 1px solid #0f3460;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding: 20px;
+            background: #f4f4f9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            /* Centers everything horizontally */
+        }
+
+        h2 {
+            color: #2c3e50;
+            margin-bottom: 20px;
+            font-size: 40px;
+            font-weight: 700;
+        }
+
+        /* The main wrapper for your inputs and stats */
+        .plane-wrapper {
+            background: transparent !important;
+            border: none !important;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .controls {
+            margin-bottom: 25px;
+            display: flex;
+            flex-direction: row;
+            /* Aligns items in a row */
+            justify-content: center;
+            /* Centers items along the row */
+            align-items: center;
+            /* Aligns items vertically in the middle */
+            gap: 15px;
+            /* Adds space between the box, button, and card */
+            width: 100%;
+            flex-wrap: wrap;
+            /* Ensures it looks good on smaller screens */
+        }
+
+        input[type="text"] {
+            padding: 10px 15px;
+            border: 1px solid #ccc;
+            border-radius: 20px;
+            /* Rounded look */
+            outline: none;
+            width: 250px;
+        }
+
+        button {
+            padding: 10px 20px;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background-color: #2980b9;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 10px 25px;
+            border-radius: 20px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            border: 1px solid #e0e0e0;
+        }
+
+        #map {
+            height: 70vh;
+            width: 90%;
+            /* Leaves some breathing room on the sides */
+            max-width: 1200px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+    <h2 align="center">Global Flight Tracker</h2>
+    <div class="controls">
+        <button id="themeToggle" onclick="toggleTheme()">Dark Mode</button>
+        <input type="text" id="countryInput" placeholder="Enter Country (e.g. United States)">
+        <button onclick="updateMap()">Filter & Update</button>
+        <div class="stat-card">
+            Flights from this country: <strong id="flightCount">0</strong>
+        </div>
+    </div>
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const map = L.map('map').setView([20, 0], 2);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        let markers = L.layerGroup().addTo(map);
+
+        const countryColors = {
+            "United States": "#3C3B6E",
+            "Germany": "#000000",
+            "France": "#002395",
+            "United Kingdom": "#CF142B",
+            "India": "#FF9933",
+            "Default": "#3388ff"
+        };
+
+        const airlineNames = {
+            // North America
+            "AAL": "American Airlines",
+            "DAL": "Delta Air Lines",
+            "UAL": "United Airlines",
+            "SWA": "Southwest Airlines",
+            "JBU": "JetBlue Airways",
+            "ASA": "Alaska Airlines",
+            "WJA": "WestJet",
+            // Europe
+            "BAW": "British Airways",
+            "DLH": "Lufthansa",
+            "AFR": "Air France",
+            "RYR": "Ryanair",
+            "EZY": "EasyJet",
+            "KLM": "KLM Royal Dutch",
+            "IBE": "Iberia",
+            "SWR": "Swiss Air",
+            "THY": "Turkish Airlines",
+            // Middle East / Asia / Others
+            "UAE": "Emirates",
+            "QTR": "Qatar Airways",
+            "ETD": "Etihad Airways",
+            "AIC": "Air India",
+            "ANA": "All Nippon Airways",
+            "CPA": "Cathay Pacific",
+            "QFA": "Qantas",
+            "SQP": "Singapore Airlines"
+        };
+
+        function getAirline(callsign) {
+            if (!callsign || callsign.trim() === "") return "Private/General Aviation";
+
+            // Trim the callsign and get the first 3 characters
+            const code = callsign.trim().substring(0, 3).toUpperCase();
+
+            // Check if the code exists in our airlineNames dictionary
+            return airlineNames[code] || "Commercial/Other";
+        }
+
+        function toggleTheme() {
+            const body = document.body;
+            const btn = document.getElementById('themeToggle');
+            body.classList.toggle('dark-mode');
+
+            if (body.classList.contains('dark-mode')) {
+                btn.innerText = "Light Mode";
+            } else {
+                btn.innerText = "🌙 Dark Mode";
+            }
+            // Add this to your JS toggle function to switch map styles
+            if (body.classList.contains('dark-mode')) {
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+            } else {
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+            }
+        }
+
+        async function updateMap() {
+            const country = document.getElementById('countryInput').value;
+            const response = await fetch(`/api/flights?country=${country}`);
+            const flights = await response.json();
+
+            // Update Count
+            if (flights.length === 0) {
+                document.getElementById('flightCount').innerText = "0 (No flights found)";
+            } else {
+                document.getElementById('flightCount').innerText = flights.length;
+            }
+
+            // Clear old markers
+            markers.clearLayers();
+
+            // <b>Origin:</b> ${f.originCountry}<br>
+            //             <b>Altitude:</b> ${altFeet.toLocaleString()} ft<br>
+            //             <b>Speed:</b> ${speedMPH} mph<br>
+            //             <small style="color: gray;">ICAO: ${f.icao24.toUpperCase()}</small>
+            // const altFeet = Math.round(f.altitude * 3.281);
+            //         const speedMPH = Math.round(f.velocity * 2.23694);
+
+            // Add new markers
+            const bounds = map.getBounds();
+            const currentZoom = map.getZoom();
+            let drawnCount = 0;
+            const MAX_PLANES = 150;
+            // console.log(`Rendering ${flights.length} flights`);
+            flights.forEach(f => {
+                // 1. Performance: Stop if we've reached our limit or if plane is off-screen
+                if (drawnCount >= MAX_PLANES) return;
+                if (!f.latitude || !f.longitude || !bounds.contains([f.latitude, f.longitude])) return;
+
+                drawnCount++;
+                const color = countryColors[f.originCountry] || countryColors["Default"];
+                const airlineName = getAirline(f.callsign);
+
+                // 2. Data Safety: Ensure heading is a number
+                const heading = (f.trueTrack !== null && f.trueTrack !== undefined) ? f.trueTrack : 0;
+
+                let iconHtml;
+                // 3. Zoom Logic: Switch at level 7 for a more distinct change
+                if (currentZoom < 5) {
+                    // DOT MODE
+                    iconHtml = `<div style="background-color: ${color}; width: 10px; height: 10px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 4px rgba(0,0,0,0.5);"></div>`;
+                } else {
+                    // PLANE MODE: Simple, clean SVG
+                    iconHtml = `
+            <svg width="30" height="30" viewBox="0 0 512 512" style="transform: rotate(${heading}deg); filter: drop-shadow(0px 2px 2px rgba(0,0,0,0.3));">
+                <path fill="${color}" stroke="white" stroke-width="15" d="M448 336v-40L288 192V72c0-39.8-32.2-72-72-72s-72 32.2-72 72v120L16 296v40l160-48v112l-48 24v40l80-24 80 24v-40l-48-24V288l160 48z"/>
+            </svg>`;
+                }
+
+                const customIcon = L.divIcon({
+                    html: iconHtml,
+                    className: 'plane-wrapper', // Use a fresh class name
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                });
+
+                L.marker([f.latitude, f.longitude], {
+                    icon: customIcon,
+                    interactive: true
+                })
+                    .bindPopup(`
+        <div style="text-align:center;">
+            <b style="color:${color}; font-size:16px;">${f.callsign || 'N/A'}</b><br>
+            <b>${airlineName}</b><hr>
+            Alt: ${Math.round(f.altitude * 3.281).toLocaleString()} ft<br>
+            Speed: ${Math.round(f.velocity * 2.23694)} mph
+        </div>`)
+                    .addTo(markers);
+            });
+
+            console.log(`Rendered ${drawnCount} planes at zoom level ${currentZoom}`);
+        }
+
+        // Initial Load
+        setInterval(updateMap, 90000);
+        updateMap();
+    </script>
+</body>
+
+</html>
